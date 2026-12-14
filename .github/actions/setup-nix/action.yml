@@ -47,8 +47,8 @@ runs:
         # neither. The v32 line verifies the installer against the hash and
         # fails the job on a mismatch instead of running whatever the URL
         # serves.
-        install_url: https://releases.nixos.org/nix/nix-2.35.4/install
-        install_sha256: 118c3dfa04bdc946b3f577365b9a295607142c9b920e2c07b184e266d62b1ee1
+        install_url: https://releases.nixos.org/nix/nix-2.36.1/install
+        install_sha256: 70747cfedea7aa9306e0aed7344736d95602c7c85578a2d4b5f23e9a3f1bcd36
 
     # Nix's git fetcher shells out to git, so it honours this rewrite. The
     # daemon's `access-tokens` from the installer covers `github:` inputs and
