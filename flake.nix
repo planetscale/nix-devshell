@@ -5,6 +5,10 @@
     mattware = {
       url = "github:mattrobenolt/nixpkgs";
       inputs.nixpkgs.follows = "nixpkgs";
+      # mattware is a nixpkgs fork that carries a treefmt-nix input of its own.
+      # Follow ours, or the lock grows a second treefmt-nix node that nothing
+      # in this repo reads and that `nix flake update` leaves behind.
+      inputs.treefmt-nix.follows = "treefmt-nix";
     };
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
