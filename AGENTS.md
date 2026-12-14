@@ -9,6 +9,7 @@ flake.nix                        # exports flakeModules, owns the dev shell for 
 .github/actions/setup-nix/       # composite action consumers use in CI: install Nix + Actions cache
 modules/
   base.nix                       # company-wide tools, sets systems via lib.mkDefault
+  nix.nix                        # nixfmt, statix, deadnix as devShells.nix
   go.nix                         # Go toolchain, parameterized by version (mattware + version args)
                                  # exported as a version namespace: flakeModules.go."1.27"
                                  # version = null resolves the toolchain from the consumer's
@@ -104,8 +105,11 @@ A module that only uses nixpkgs (no nix-devshell inputs needed) skips the first 
 
 ## Key Rules
 
-- **Never use `nix flake update`** — only update specific inputs: `nix flake lock --update-input <name>`
-- **`nixpkgs` in `base.nix` is this repo's own pin** — consumers pin nixpkgs independently (do not follow from planetscale)
+- **`main` only takes pull requests.** An org ruleset (`Baseline review (org-level)`) requires a pull request with one approving review on the default branch, and it has no bypass actors. Nothing pushes to `main` directly, not even a bot.
+- **Everything with a version updates itself.** `update-dependencies.yml` runs every Monday and updates the flake inputs (`nix flake update`, nixpkgs included), the action pins (`pinact run --update --min-age 3`), and the Nix installer patch (URL and SHA-256). It validates the result with `nix flake check`, zizmor and pinact, pushes the `update-deps` branch, opens a pull request and arms auto-merge. Approval is the only step left. When updating by hand, name the inputs: `nix flake lock --update-input <name>`.
+- **A new Nix minor is a decision, not a schedule.** The weekly job only moves within the pinned major.minor, because a newer Nix can write a `flake.lock` that consumers' older Nix cannot read. When a minor is out, the job names it in the pull request body and leaves the pin alone.
+- **Bot pull requests carry no CI run.** Events triggered by `GITHUB_TOKEN` start no workflows, so nothing runs on `update-deps` after the job pushes it. The job's own validation step is the gate, which is why it repeats the checks `ci.yml` runs.
+- **The root `nixpkgs` input is this repo's own pin** — consumers pin nixpkgs independently (do not follow from planetscale)
 - **`x86_64-darwin` is not supported** — base sets `lib.mkDefault` to the three supported systems; consumers can restrict further for Linux-only projects
 - **`inputsFrom` does not propagate env vars or shellHook** — consumers needing shared config across multiple shells must use a `let mkDevShell = ...` pattern
 
@@ -135,12 +139,10 @@ Constraints that must not regress:
   quiet.
 - All `uses:` in `.github/` stay SHA-pinned with a version comment.
   `.github/workflows/ci.yml` enforces this with `pinact run --check --verify`.
-- `pinact` and `zizmor` come from `devShells.dev`. zizmor only builds because
-  the `nixpkgs` input is pinned to a revision: 1.32.0 fails to build on both
-  architectures (aws-lc-sys wants a system AWS-LC that nixpkgs does not
-  provide). The pin is a full revision, not `nixos-unstable`, so `nix flake
-  update` leaves it alone. Move the pin forward only after checking that
-  zizmor builds and is in cache.nixos.org for both architectures.
+- `pinact` and `zizmor` come from `devShells.dev`. zizmor 1.32.0 failed to
+  build because nixpkgs did not provide the AWS-LC it links against. Current
+  nixpkgs passes `aws-lc` as a build input, so zizmor builds normally and the
+  `nixpkgs` input floats with the other inputs.
 
 ## Dev Shell for This Repo
 

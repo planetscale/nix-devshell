@@ -39,12 +39,16 @@ runs:
   using: composite
   steps:
     - name: Install Nix
-      uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # 31.11.3
+      uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       with:
         github_access_token: ${{ inputs.github-token }}
-        # Pinned so every repository runs the same Nix. Bump this line
-        # deliberately; pinact and Renovate do not track it.
-        install_url: https://releases.nixos.org/nix/nix-2.35.4/install
+        # Pinned so every repository runs the same Nix. Patch releases move
+        # with the weekly update; a new minor is deliberate. pinact does not
+        # track either line. The v32 line verifies the installer against the
+        # hash and fails the job on a mismatch instead of running whatever the
+        # URL serves.
+        install_url: https://releases.nixos.org/nix/nix-2.36.1/install
+        install_sha256: 70747cfedea7aa9306e0aed7344736d95602c7c85578a2d4b5f23e9a3f1bcd36
 
     # Nix's git fetcher shells out to git, so it honours this rewrite. The
     # daemon's `access-tokens` from the installer covers `github:` inputs and
