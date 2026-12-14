@@ -70,8 +70,8 @@ jobs:
           minor=${current%.*}
 
           tags=$(gh api repos/NixOS/nix/tags --paginate --jq '.[].name' |
-            grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
-          target=$(grep -E "^${minor//./\\.}\.[0-9]+$" <<< "$tags" | tail -1)
+            grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V || true)
+          target=$(grep -E "^${minor//./\\.}\.[0-9]+$" <<< "$tags" | tail -1 || true)
           if [ -z "$target" ]; then
             echo "no release of Nix $minor found" >&2
             exit 1
@@ -89,8 +89,8 @@ jobs:
             echo "Nix $current -> $target ($hash)"
           fi
 
-          newest=$(tail -1 <<< "$tags")
-          if [ "${newest%.*}" != "$minor" ]; then
+          newest=$(tail -1 <<< "$tags" || true)
+          if [ -n "$newest" ] && [ "${newest%.*}" != "$minor" ]; then
             printf 'Nix %s is out; the pin stays on %s until someone moves the org.\n\n' \
               "$newest" "$minor" >> "$RUNNER_TEMP/notes"
           fi
