@@ -1,0 +1,168 @@
+name: Update dependencies
+
+# main is protected by an org ruleset that requires a pull request with one
+# approving review and has no bypass actors, so the update is delivered as a
+# pull request. Auto-merge is armed on it: the approval is the only step left.
+on:
+  schedule:
+    # Monday morning, Pacific.
+    - cron: "0 15 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update-dependencies
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: update
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+
+      - name: Setup Nix
+        uses: $/.github/actions/setup-nix
+
+      - name: Update flake.lock
+        run: |
+          set -o pipefail
+          nix flake update 2>&1 | tee "$RUNNER_TEMP/update.log"
+
+      # The same three-day cooldown ci.yml verifies against, so the pins this
+      # writes are pins the check accepts.
+      - name: Update action pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t files < <(find .github -name '*.yml' -o -name '*.yaml')
+          nix develop .#dev --command pinact run --update --min-age 3 "${files[@]}"
+
+      # pinact tracks `uses:` lines and nothing else, so the installer URL and
+      # its hash move here. Patch releases are automatic; a new minor is not,
+      # because a newer Nix can write a flake.lock that consumers' older Nix
+      # cannot read, and that is a decision for the org rather than a schedule.
+      - name: Update the Nix installer pin
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          action=.github/actions/setup-nix/action.yml
+          touch "$RUNNER_TEMP/notes"
+
+          current=$(sed -nE \
+            's|.*releases\.nixos\.org/nix/nix-([0-9]+\.[0-9]+\.[0-9]+)/install.*|\1|p' \
+            "$action")
+          if [ -z "$current" ]; then
+            echo "could not read the pinned Nix version from $action" >&2
+            exit 1
+          fi
+          minor=${current%.*}
+
+          tags=$(gh api repos/NixOS/nix/tags --paginate --jq '.[].name' |
+            grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          target=$(grep -E "^${minor//./\\.}\.[0-9]+$" <<< "$tags" | tail -1)
+          if [ -z "$target" ]; then
+            echo "no release of Nix $minor found" >&2
+            exit 1
+          fi
+
+          if [ "$target" = "$current" ]; then
+            echo "Nix $current is the newest patch of $minor"
+          else
+            url="https://releases.nixos.org/nix/nix-$target/install"
+            hash=$(curl -fsSL "$url" | sha256sum | cut -d' ' -f1)
+            sed -i -E \
+              -e "s|nix-$current/install|nix-$target/install|" \
+              -e "s|^([[:space:]]*)install_sha256: .*|\1install_sha256: $hash|" \
+              "$action"
+            echo "Nix $current -> $target ($hash)"
+          fi
+
+          newest=$(tail -1 <<< "$tags")
+          if [ "${newest%.*}" != "$minor" ]; then
+            printf 'Nix %s is out; the pin stays on %s until someone moves the org.\n\n' \
+              "$newest" "$minor" >> "$RUNNER_TEMP/notes"
+          fi
+
+      - name: Validate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find .github -name '*.yml' -o -name '*.yaml')
+          nix flake check
+          nix develop .#dev --command zizmor --format=plain --min-confidence=medium .
+          nix develop .#dev --command pinact run --check --verify --min-age 3 "${files[@]}"
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          touch "$RUNNER_TEMP/notes"
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "everything is already up to date"
+            if [ -s "$RUNNER_TEMP/notes" ]; then
+              cat "$RUNNER_TEMP/notes"
+            fi
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Update dependencies"
+
+          # actions/checkout ran with persist-credentials: false, so the token
+          # goes into a header rather than the remote URL.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+
+          # The branch is rebuilt from main on every run, so a pull request
+          # still open from an earlier run is updated in place instead of
+          # followed by a second one. Pushing dismisses the stale approval.
+          git push --force origin HEAD:refs/heads/update-deps
+
+          {
+            printf 'Weekly update: flake inputs, action pins, and the Nix installer.\n\n'
+            printf '### flake.lock\n\n```\n'
+            cat "$RUNNER_TEMP/update.log"
+            printf '```\n\n### Other files\n\n```\n'
+            git show --stat --oneline HEAD | tail -n +2
+            printf '```\n\n'
+            cat "$RUNNER_TEMP/notes"
+            printf 'The job ran `nix flake check`, zizmor, and pinact on this tree: %s\n' "$RUN_URL"
+          } > "$RUNNER_TEMP/body.md"
+
+          number=$(gh pr list --head update-deps --state open --json number \
+            --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            gh pr create --base main --head update-deps \
+              --title "Update dependencies" \
+              --body-file "$RUNNER_TEMP/body.md"
+            number=$(gh pr list --head update-deps --state open --json number \
+              --jq '.[0].number')
+          else
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+          # One approving review is the only requirement, so arming
+          # auto-merge turns the approval into the merge.
+          armed=$(gh pr view "$number" --json autoMergeRequest \
+            --jq '.autoMergeRequest != null')
+          if [ "$armed" != "true" ]; then
+            gh pr merge "$number" --squash --auto
+          fi
