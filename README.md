@@ -131,8 +131,10 @@ restores the previous store through the key prefix and downloads only the paths
 that changed. The job then saves a new entry under the new key.
 
 The action installs one Nix version for every repository: `install_url` is
-pinned to a release, and it does not follow the latest Nix. Bump that line when
-you mean to move the org.
+pinned to a release, and it does not follow the latest Nix. The installer is
+checked against a pinned SHA-256 before it runs, so a changed or truncated
+download fails the job instead of installing. Bump `install_url` and
+`install_sha256` together when you mean to move the org.
 
 Measured on Depot runners, restoring one project devShell closure (3.3 GiB over
 149 paths) takes 4 to 9 seconds. A cold download from cache.nixos.org takes 24 to
