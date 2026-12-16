@@ -125,11 +125,11 @@ A module that only uses nixpkgs (no nix-devshell inputs needed) skips the first 
 Constraints that must not regress:
 
 - `magic-nix-cache-action` is no faster than no cache on Depot runners. Measured
-  with all three installers, a warm `nix develop` took 29 to 32 seconds, the
+  with all three installers, a warm devShell entry took 29 to 32 seconds, the
   same as a cold one. With plain Nix every store upload fails with
   `405 Method Not Allowed`, once per path. With Determinate Nix the action
   reports `Subscribing to Determinate Nixd build events` and logs no uploads at
-  all. `cache-nix-action` restores in 4 to 9 seconds and leaves `nix develop`
+  all. `cache-nix-action` restores in 4 to 9 seconds and leaves devShell entry
   at under a second, so use that instead.
 
   Untested: whether `permissions: actions: write` changes the 405, and why
@@ -146,8 +146,10 @@ Constraints that must not regress:
 
 ## Dev Shell for This Repo
 
+The `.envrc` loads `devShells.dev` through direnv. That shell provides the
+treefmt wrapper (`nixfmt`, `statix`, `deadnix`), `pinact`, and `zizmor`. The
+default base shell is `devShells.base`.
+
 ```bash
-nix develop          # enters the base shell (default = devShells.base)
-nix develop .#dev    # treefmt wrapper (nixfmt, statix, deadnix) plus pinact and zizmor
 nix flake check      # runs treefmt check + validates all devShells
 ```
